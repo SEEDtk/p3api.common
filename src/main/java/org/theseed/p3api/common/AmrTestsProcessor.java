@@ -18,16 +18,16 @@ import org.theseed.utils.BaseMultiReportProcessor;
 import com.github.cliftonlabs.json_simple.JsonObject;
 
 /**
- * This command reads a file containing genus and drug names and outputs genome lists for susceptible and resistant genomes
- * regarding the named drug in the identified genus. These can then be used for AMR repgen tests.
+ * This command reads a file containing secies and drug names and outputs genome lists for susceptible and resistant genomes
+ * regarding the named drug in the identified species. These can then be used for AMR repgen tests.
  * 
- * For efficiency reasons, we will use a soft match on the genome name to filter by genus, since the genome name is in the
- * genome_amr table but not the genus ID or name.
+ * For efficiency reasons, we will use a soft match on the genome name to filter by species, since the genome name is in the
+ * genome_amr table but not the species ID or name.
  * 
- * The standard input should be a tab-delimited file with columns "genus_id" for the genus ID, "genus" for the genus name,
+ * The standard input should be a tab-delimited file with columns "species_id" for the species ID, "species" for the species name,
  * and "drug" for the drug name.
  * 
- * Two output files will be produced for the genus/drug pair. The file names will be the genus name followed by the drug name
+ * Two output files will be produced for the species/drug pair. The file names will be the species name followed by the drug name
  * and the suffix "resist" or "suscept". All files will be tab-delimited with headers and have the file extension "tbl".
  * 
  * The command-line options are as follows:
@@ -47,10 +47,10 @@ public class AmrTestsProcessor extends BaseMultiReportProcessor {
     private P3CursorConnection p3;
     /** input file stream */
     private TabbedLineReader inStream;
-    /** input genus ID column index */
-    private int genusIdColIdx;
-    /** input genus name column index */
-    private int genusColIdx;
+    /** input species ID column index */
+    private int speciesIdColIdx;
+    /** input species name column index */
+    private int speciesColIdx;
     /** input drug name column index */
     private int drugColIdx;
 
@@ -83,8 +83,8 @@ public class AmrTestsProcessor extends BaseMultiReportProcessor {
             log.info("Input will be taken from file {}", this.inFile);
             this.inStream = new TabbedLineReader(this.inFile);
         }
-        this.genusIdColIdx = this.inStream.findField("genus_id");
-        this.genusColIdx = this.inStream.findField("genus");
+        this.speciesIdColIdx = this.inStream.findField("species_id");
+        this.speciesColIdx = this.inStream.findField("species");
         this.drugColIdx = this.inStream.findField("drug");
         // Connect to the database.
         this.p3 = new P3CursorConnection();
@@ -99,16 +99,16 @@ public class AmrTestsProcessor extends BaseMultiReportProcessor {
             // Loop through the input lines.
             for (TabbedLineReader.Line line : this.inStream) {
                 lineCount++;
-                String genusId = line.get(this.genusIdColIdx);
-                String genus = line.get(this.genusColIdx);
+                String speciesId = line.get(this.speciesIdColIdx);
+                String species = line.get(this.speciesColIdx);
                 String drug = line.get(this.drugColIdx);
-                log.info("Processing genus {} ({}) for drug {}", genus, genusId, drug);
+                log.info("Processing species {} ({}) for drug {}", species, speciesId, drug);
                 // Filter on genome name and drug name in the AMR table to get the AMR records for this
-                // genus/drug pair.
+                // species/drug pair.
                 List<JsonObject> amrRecords = this.p3.getRecords("genome_amr", P3CursorConnection.MAX_LIMIT, 
                         "genome_id,genome_name,resistant_phenotype",
-                        SolrFilter.EQ("genome_name", genus), SolrFilter.EQ("antibiotic", drug));
-                log.info("Found {} AMR records for genus {} and drug {}", amrRecords.size(), genus, drug);
+                        SolrFilter.EQ("genome_name", species), SolrFilter.EQ("antibiotic", drug));
+                log.info("Found {} AMR records for species {} and drug {}", amrRecords.size(), species, drug);
                 // We will build the genome data in these maps. Both map genome IDs to names.
                 Map<String, String> resistData = new TreeMap<>();
                 Map<String, String> susceptData = new TreeMap<>();
@@ -121,20 +121,20 @@ public class AmrTestsProcessor extends BaseMultiReportProcessor {
                     else if (phenotype.equals("Susceptible"))
                         susceptData.put(genomeId, genomeName);
                 }
-                log.info("Found {} resistant and {} susceptible genomes for genus {} and drug {}", resistData.size(), susceptData.size(), genus, drug);
+                log.info("Found {} resistant and {} susceptible genomes for species {} and drug {}", resistData.size(), susceptData.size(), species, drug);
                 // Now create the output files and output the genome lists.
-                log.info("Writing resistant genomes for genus {} and drug {}", genus, drug);
-                try (PrintWriter resistOut = this.openReport(genus + "." + drug + ".resist.tbl")) {
+                log.info("Writing resistant genomes for species {} and drug {}", species, drug);
+                try (PrintWriter resistOut = this.openReport(species + "." + drug + ".resist.tbl")) {
                     this.writeGenomes(resistOut, resistData);
                 }
-                log.info("Writing susceptible genomes for genus {} and drug {}", genus, drug);
-                try (PrintWriter susceptOut = this.openReport(genus + "." + drug + ".suscept.tbl")) {
+                log.info("Writing susceptible genomes for species {} and drug {}", species, drug);
+                try (PrintWriter susceptOut = this.openReport(species + "." + drug + ".suscept.tbl")) {
                     this.writeGenomes(susceptOut, susceptData);
                 }
                 genomeCount += resistData.size() + susceptData.size();
                 log.info("Total genomes output so far: {}", genomeCount);
             }
-            log.info("{} genomes output for {} genus/drug combinations", genomeCount, lineCount);
+            log.info("{} genomes output for {} species/drug combinations", genomeCount, lineCount);
         } finally {
             if (this.inStream != null)
                 this.inStream.close();

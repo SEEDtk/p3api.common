@@ -71,7 +71,7 @@ public class App
  		 "finderSamp", "create a finder kmer testing file for a set of genomes",
          "finderForm", "compute formula coefficients from the results of finderSamp",
          "finderTable", "create a table of finderSamp results",
-         "amrGenera", "analyze AMR data at the genus level",
+         "amrSpecies", "analyze AMR data at the species level",
          "amrTests", "generate genome groups for the AMR repgen test",
          "randTests", "generate random test groups for repgen tests",
          "testClean", "clean duplicates from AMR test files"
@@ -112,7 +112,7 @@ public class App
         case "finderHist" -> processor = new FinderHistProcessor();
         case "finderForm" -> processor = new FinderFormProcessor();
         case "finderTable" -> processor = new FinderTableProcessor();
-        case "amrGenera" -> processor = new AmrGeneraProcessor();
+        case "amrSpecies" -> processor = new AmrSpeciesProcessor();
         case "randTests" -> processor = new RandomTestProcessor();
         case "testClean" -> processor = new TestCleanProcessor();
         case "-h", "--help" -> processor = null;

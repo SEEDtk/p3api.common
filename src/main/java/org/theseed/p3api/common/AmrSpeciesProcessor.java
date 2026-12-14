@@ -24,13 +24,13 @@ import org.theseed.stats.QualityCountMap;
 import com.github.cliftonlabs.json_simple.JsonObject;
 
 /**
- * This processor writes statistics for AMR data at the genus level. It takes as input the bvbrc.good.tbl file listing all good genomes
- * and their genus IDs. For each genome, it gets the associated AMR records and compiles a table of resistance and susceptibility data
- * by genus for each drug. The genus/drug pairs with sufficiently high resistance and susceptibility sets are then output. These sets
+ * This processor writes statistics for AMR data at the species level. It takes as input the bvbrc.good.tbl file listing all good genomes
+ * and their species IDs. For each genome, it gets the associated AMR records and compiles a table of resistance and susceptibility data
+ * by species for each drug. The species/drug pairs with sufficiently high resistance and susceptibility sets are then output. These sets
  * can be used to test whats-changed functionality.
  * 
- * This is a two-pass algorithm. The first pass counts the genomes by genus and selects the genera that have enough genomes to be considered.
- * The second pass compiles the resistance and susceptibility data for the selected genera.
+ * This is a two-pass algorithm. The first pass counts the genomes by species and selects the species that have enough genomes to be considered.
+ * The second pass compiles the resistance and susceptibility data for the selected species.
  * 
  * The input file should be specified as the positional parameter and the report will be produced to the standard output. The command-line 
  * options are as follows:
@@ -39,21 +39,21 @@ import com.github.cliftonlabs.json_simple.JsonObject;
  * -v   display more frequent log messages
  * -o   output file for the report (if not STDOUT)
  * 
- * --min    minimum number of genomes in the smallest set for a genus/drug pair to be output
+ * --min    minimum number of genomes in the smallest set for a species/drug pair to be output
  */
-public class AmrGeneraProcessor extends BaseReportProcessor {
+public class AmrSpeciesProcessor extends BaseReportProcessor {
 
     // FIELDS
     /** logging facility */
-    protected static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AmrGeneraProcessor.class);
-    /** map of genus IDs to genus names */
-    private Map<Integer, String> genusMap;
-    /** susceptible (good) and resistant (bad) counts by genus/drug pair */
-    private QualityCountMap<GenusDrugPair> countMap;
+    protected static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AmrSpeciesProcessor.class);
+    /** map of species IDs to species names */
+    private Map<Integer, String> speciesMap;
+    /** susceptible (good) and resistant (bad) counts by species/drug pair */
+    private QualityCountMap<SpeciesDrugPair> countMap;
     /** index of the genome ID column in the bvbrc.good.tbl file */
     private int genomeColIdx;
-    /** index of the genus ID column in the bvbrc.good.tbl file */
-    private int genusColIdx;
+    /** index of the species ID column in the bvbrc.good.tbl file */
+    private int speciesColIdx;
     /** number of AMR records processed */
     private int amrCount;
     /** connection to the BV-BRC database for retrieving genus names */
@@ -65,8 +65,8 @@ public class AmrGeneraProcessor extends BaseReportProcessor {
 
     // COMMAND-LINE OPTIONS
 
-    /** minimum number of genomes in the smallest set for a genus/drug pair to be output */
-    @Option(name = "--min", metaVar = "100", usage = "minimum number of genomes in the smallest set for a genus/drug pair to be output")
+    /** minimum number of genomes in the smallest set for a species/drug pair to be output */
+    @Option(name = "--min", metaVar = "100", usage = "minimum number of genomes in the smallest set for a species/drug pair to be output")
     private int minGenomes;
 
     /** input file for the good-genomes data */
@@ -74,16 +74,16 @@ public class AmrGeneraProcessor extends BaseReportProcessor {
     private File inputFile;
 
     /**
-     * This record represents a genus/drug pair.
+     * This record represents a species/drug pair.
      * 
-     * @param genus     genus ID
+     * @param species     species ID
      * @param drug      antibiotic name
      */
-    protected record GenusDrugPair(int genus, String drug) implements Comparable<GenusDrugPair> {
+    protected record SpeciesDrugPair(int species, String drug) implements Comparable<SpeciesDrugPair> {
         @Override
-        public int compareTo(GenusDrugPair other) {
+        public int compareTo(SpeciesDrugPair other) {
             int retVal = this.drug.compareTo(other.drug);
-            if (retVal == 0) retVal = Integer.compare(this.genus, other.genus);
+            if (retVal == 0) retVal = Integer.compare(this.species, other.species);
             return retVal;
         }
     }
@@ -107,13 +107,13 @@ public class AmrGeneraProcessor extends BaseReportProcessor {
 
     @Override
     protected void runReporter(PrintWriter writer) throws Exception {
-        // The first task is to scan the input file for distinct genera.
-        this.findGenera();
+        // The first task is to scan the input file for distinct species.
+        this.findSpecies();
         // We now loop through all the genomes. If a genome belongs to a genus of interest,
         // we process its AMR records. The AMR records are processed in batches to reduce the number
         // of database calls.
         try (TabbedLineReader reader = new TabbedLineReader(this.inputFile)) {
-            log.info("Searching for useful genera in the input file.");
+            log.info("Searching for useful species in the input file.");
             // Create the count map.
             this.countMap = new QualityCountMap<>();
             // Count the number of lines read, the number of genomes selected, and the number of batches.
@@ -127,10 +127,10 @@ public class AmrGeneraProcessor extends BaseReportProcessor {
             // Loop through the input file.
             for (var line : reader) {
                 lineCount++;
-                int genus = line.getInt(this.genusColIdx);
-                if (this.genusMap.containsKey(genus)) {
+                int species = line.getInt(this.speciesColIdx);
+                if (this.speciesMap.containsKey(species)) {
                     genomeCount++;
-                    batch.put(line.get(this.genomeColIdx), genus);
+                    batch.put(line.get(this.genomeColIdx), species);
                     if (batch.size() >= BATCH_SIZE) {
                         batchCount++;
                         log.info("Processing batch {} with {} genomes.", batchCount, batch.size());
@@ -145,19 +145,19 @@ public class AmrGeneraProcessor extends BaseReportProcessor {
                 log.info("Processing final batch {} with {} genomes.", batchCount, batch.size());
                 this.processBatch(batch);
             }
-            log.info("{} genomes found in {}. {} were in the {} useful genera.", lineCount, this.inputFile, genomeCount, this.genusMap.size());
+            log.info("{} genomes found in {}. {} were in the {} useful species.", lineCount, this.inputFile, genomeCount, this.speciesMap.size());
             log.info("{} batches processed with {} AMR records producing {} genus/drug pairs.", batchCount, this.amrCount, this.countMap.size());
         }
         log.info("Generating report.");
-        writer.println("genus_id\tgenus_name\tdrug\tresistant\tsusceptible");
+        writer.println("species_id\tspecies_name\tdrug\tresistant\tsusceptible");
         int pairCount = 0;
-        for (GenusDrugPair pair : this.countMap.bestKeys()) {
-            int genusId = pair.genus();
+        for (SpeciesDrugPair pair : this.countMap.bestKeys()) {
+            int speciesId = pair.species();
             String drugName = pair.drug();
             int goodCount = this.countMap.good(pair);
             int badCount = this.countMap.bad(pair);
             if (goodCount >= this.minGenomes && badCount >= this.minGenomes) {
-                writer.println(genusId + "\t" + this.genusMap.get(genusId) + "\t" + drugName + "\t" + goodCount + "\t" + badCount);
+                writer.println(speciesId + "\t" + this.speciesMap.get(speciesId) + "\t" + drugName + "\t" + goodCount + "\t" + badCount);
                 pairCount++;
             }
         }
@@ -170,37 +170,37 @@ public class AmrGeneraProcessor extends BaseReportProcessor {
      * 
      * @throws IOException if the input file cannot be read or a database error occurs
      */
-    private void findGenera() throws IOException {
-        CountMap<String> genusCounts = new CountMap<>();
-        log.info("Reading good-genomes file " + this.inputFile + " for genus counts.");
+    private void findSpecies() throws IOException {
+        CountMap<Integer> speciesCounts = new CountMap<>();
+        log.info("Reading good-genomes file " + this.inputFile + " for species counts.");
         try (TabbedLineReader reader = new TabbedLineReader(this.inputFile)) {
             this.genomeColIdx = reader.findField("genome_id");
-            this.genusColIdx = reader.findField("genus");
+            this.speciesColIdx = reader.findField("species");
             for (TabbedLineReader.Line line : reader) {
-                String genus = line.get(this.genusColIdx);
-                genusCounts.count(genus);
+                int species = line.getInt(this.speciesColIdx);
+                speciesCounts.count(species);
             }
         }
-        log.info("{} distinct genera found.", genusCounts.size());
-        // Get a set of genera having at least 2 * minGenomes. Note we have to 
-        Set<String> genusIdSet = new HashSet<>(2 * genusCounts.size());
+        log.info("{} distinct species found.", speciesCounts.size());
+        // Get a set of species having at least 2 * minGenomes. Note we have to 
+        Set<String> speciesIdSet = new HashSet<>(2 * speciesCounts.size());
         final int minCount = 2 * this.minGenomes;
-        for (var counter : genusCounts.counts()) {
+        for (var counter : speciesCounts.counts()) {
             if (counter.getCount() >= minCount)
-                genusIdSet.add(counter.getKey());
+                speciesIdSet.add(Integer.toString(counter.getKey()));
         }
-        log.info("{} genera meet the minimum count of {}.", genusIdSet.size(), minCount);
-        this.genusMap = new HashMap<>(genusIdSet.size() * 3 / 2 + 1);
-        // Now we generate an id/name mapping for the selected genera. Note we get the integer version
-        // of the genus ID here.
-        List<JsonObject> genusList = p3.getRecords("taxon", P3CursorConnection.MAX_LIMIT, BATCH_SIZE, 
-                "taxon_id", genusIdSet, "taxon_id_i,taxon_name");
-        for (JsonObject genus : genusList) {
-            int genusId = KeyBuffer.getInt(genus, "taxon_id_i");
-            String genusName = KeyBuffer.getString(genus, "taxon_name");
-            this.genusMap.put(genusId, genusName);
+        log.info("{} species meet the minimum count of {}.", speciesIdSet.size(), minCount);
+        this.speciesMap = new HashMap<>(speciesIdSet.size() * 3 / 2 + 1);
+        // Now we generate an id/name mapping for the selected species. Note we get the integer version
+        // of the species ID here.
+        List<JsonObject> speciesList = p3.getRecords("taxon", P3CursorConnection.MAX_LIMIT, BATCH_SIZE, 
+                "taxon_id", speciesIdSet, "taxon_id_i,taxon_name");
+        for (JsonObject species : speciesList) {
+            int speciesId = KeyBuffer.getInt(species, "taxon_id_i");
+            String speciesName = KeyBuffer.getString(species, "taxon_name");
+            this.speciesMap.put(speciesId, speciesName);
         }
-        log.info("{} genera successfully mapped to names.", this.genusMap.size());
+        log.info("{} species successfully mapped to names.", this.speciesMap.size());
     }
 
     /**
@@ -234,13 +234,13 @@ public class AmrGeneraProcessor extends BaseReportProcessor {
      * @param genomeBatch    map of genome IDs to genus IDs for the current batch
      * @param consumer      consumer to apply to each genus/drug pair derived from the genome IDs in the source map
      */
-    private void mergeMap(Map<String,Set<String>> sourceMap, Map<String,Integer> genomeBatch, Consumer<GenusDrugPair> consumer) {
+    private void mergeMap(Map<String,Set<String>> sourceMap, Map<String,Integer> genomeBatch, Consumer<SpeciesDrugPair> consumer) {
         for (Map.Entry<String, Set<String>> entry : sourceMap.entrySet()) {
             String drug = entry.getKey();
             for (String genomeId : entry.getValue()) {
-                Integer genusId = genomeBatch.get(genomeId);
-                if (genusId != null)
-                    consumer.accept(new GenusDrugPair(genusId, drug));
+                Integer speciesId = genomeBatch.get(genomeId);
+                if (speciesId != null)
+                    consumer.accept(new SpeciesDrugPair(speciesId, drug));
             }
         }
     }
